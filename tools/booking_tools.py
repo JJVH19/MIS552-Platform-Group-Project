@@ -6,7 +6,7 @@ an availability search is separate from approval of a booking proposal.
 from copy import deepcopy
 from uuid import uuid4
 
-from scheduling_agent import _find_facilities, _find_slots, create_plan
+from features.scheduling_agent import _find_facilities, check_court_availability, create_plan
 
 
 def _response(proposal, trace, status, error=None):
@@ -17,12 +17,13 @@ def _check_availability(proposal):
     facilities = _find_facilities("", proposal["venue_id"])
     if not facilities:
         return False
-    slots = _find_slots([proposal["venue_id"]], proposal["date"],
-                        proposal["start_time"], proposal["end_time"])
+    slots = check_court_availability(
+        [proposal["venue_id"]], proposal["date"], proposal["start_time"], proposal["end_time"]
+    )
     return any(slot["slot_id"] == proposal["slot_id"] for slot in slots)
 
 
-def propose_booking(request: dict) -> dict:
+def create_booking_proposal(request: dict) -> dict:
     """Validate a selected fictional slot and prepare a proposal for review."""
     trace = []
     try:
@@ -51,7 +52,7 @@ def propose_booking(request: dict) -> dict:
         return _response(None, trace, "error", str(exc))
 
 
-def confirm_booking(booking: dict, *, approved: bool = False) -> dict:
+def confirm_mock_booking(booking: dict, *, approved: bool = False) -> dict:
     """Confirm the reviewed proposal in memory only after explicit approval."""
     if approved is not True:
         raise PermissionError("Human approval of the booking proposal is required.")
@@ -61,7 +62,7 @@ def confirm_booking(booking: dict, *, approved: bool = False) -> dict:
     if not isinstance(proposal, dict) or proposal.get("status") != "pending_approval":
         raise ValueError("A pending booking proposal is required.")
     # Revalidate the exact reviewed details and current mock availability.
-    verified = propose_booking(proposal)
+    verified = create_booking_proposal(proposal)
     trace = deepcopy(booking.get("trace", []))
     trace.append({"action": "human_approval", "result": "approved"})
     trace.extend(verified["trace"][:2])
@@ -82,3 +83,8 @@ def reject_booking(booking: dict) -> dict:
     proposal["status"] = "rejected"
     return _response(proposal, deepcopy(booking.get("trace", [])) +
                      [{"action": "human_approval", "result": "rejected"}], "rejected")
+
+
+# Keep the original team contract names available to existing callers.
+propose_booking = create_booking_proposal
+confirm_booking = confirm_mock_booking

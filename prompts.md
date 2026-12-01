@@ -6,7 +6,7 @@ All teammate prompts must be recorded here (including agent system prompts, with
 |---|---|---|---|---|
 | Event creator | Person 2 | v1 | TBD | TBD |
 | Event reviewer / judge | Person 2 | v1 | TBD | TBD |
-| Scheduling agent | Person 3 | v1 | TBD | TBD |
+| Scheduling agent | Person 3 | Rule-based | [Workflow prompts and examples](prompts/scheduling_agent.md) | Covered by offline scheduling and booking workflow tests |
 | Athlete advisor | Person 4 | v1 | TBD | TBD |
 | Event planner | Person 4 | v1 | TBD | TBD |
 | Facility coordinator | Person 4 | v1 | TBD | TBD |
