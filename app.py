@@ -1,5 +1,6 @@
 """Person 1 owns the shared app; teammates implement importable feature functions."""
 import streamlit as st
+<<<<<<< Updated upstream
 from features.retrieval import search
 from scheduling_agent import create_plan, execute_plan
 from booking_tools import propose_booking, confirm_booking, reject_booking
