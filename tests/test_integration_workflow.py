@@ -174,7 +174,7 @@ def test_discovery_court_prefills_editable_booking_request():
     assert SLOT_ID in {slot["slot_id"] for slot in result["results"]}
 
 
-def test_discovery_event_prefills_booking_request_and_proposal():
+def test_discovery_event_prefills_booking_request_and_proposal(no_live_api):
     app = _discover_and_use_listing("events", EVENT_ID)
     assert app.text_area(key="p3_booking_request").value == (
         f"Find a basketball court in Tucson at {VENUE_ID} on {DATE} from 09:00 to 12:00"
@@ -192,6 +192,24 @@ def test_discovery_event_prefills_booking_request_and_proposal():
     assert booking["status"] == "pending_approval"
     assert booking["proposal"]["event_id"] == EVENT_ID
     assert booking["proposal"]["slot_id"] == SLOT_ID
+
+    app.selectbox(key="m4_source").set_value("Chapter 5 Booking Assistant")
+    app.radio(key="m4_mode").set_value("cached").run()
+    app.button(key="m4_run").click().run()
+    assert not app.exception, app.exception
+    coordination = app.session_state["m4_result"]
+    assert coordination["execution_mode"] == "cached"
+    assert coordination["api_calls_this_run"] == 0
+    assert coordination["proposal"] == booking["proposal"]
+    assert not _has_button(app, "p3_p4_confirm")
+
+    _approve_in_ui(app)
+    app.button(key="p3_p4_confirm").click().run()
+    assert not app.exception, app.exception
+    confirmed = app.session_state["booking_result"]
+    assert confirmed["status"] == "approved"
+    assert confirmed["proposal"]["booking_id"] == booking["proposal"]["booking_id"]
+    no_live_api[0].assert_not_called()
 
     # A different Discovery selection clears the prior proposal and event.
     app.radio(key="discovery_kind").set_value("courts")
