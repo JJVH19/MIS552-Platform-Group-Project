@@ -69,6 +69,16 @@ def replay_coordination(proposal):
     recorded_input = record["input"]
     recorded_output = record["output"]
 
+    # Prevent unrelated requests from receiving
+    # a misleading cached response.
+
+    if proposal != recorded_input:
+
+        raise ValueError(
+            "No recorded demonstration matches "
+            "this booking proposal."
+        )
+
     if recorded_output["proposal"] != recorded_input:
 
         raise ValueError(

@@ -793,7 +793,6 @@ with tabs[4]:
                 st.error(str(error))
 
 
-
 st.divider()
 st.caption(
     "MeetFlow AI | MIS 552 Group Project | Persons 1–4 integrated | "
