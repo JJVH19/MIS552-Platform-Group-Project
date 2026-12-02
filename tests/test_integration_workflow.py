@@ -5,6 +5,7 @@ NOT a real OpenAI call. All reservations stay in memory.
 """
 from __future__ import annotations
 
+import json
 from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
@@ -134,6 +135,72 @@ def _start_app_and_propose_booking(search_mode="Live"):
     app.selectbox(key="m4_source").set_value("Chapter 5 Booking Assistant").run()
     assert not app.exception, app.exception
     return app
+
+
+def _discover_and_use_listing(kind, listing_id):
+    filename, id_key = ("events.json", "event_id") if kind == "events" else ("facilities.json", "venue_id")
+    listings = json.loads((ROOT / "data" / filename).read_text(encoding="utf-8"))
+    listing = next(item for item in listings if item[id_key] == listing_id)
+
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=90)
+    app.session_state["discovery_method"] = "keyword"
+    app.run()
+    app.radio(key="discovery_kind").set_value(kind)
+    app.text_input(key="discovery_query").set_value(listing["name"])
+    app.run()
+    assert not app.exception, app.exception
+    app.button(key=f"discovery_book_{listing_id}").click().run()
+    assert not app.exception, app.exception
+    assert "scheduling_plan" not in app.session_state
+    assert "scheduling_result" not in app.session_state
+    assert "booking_result" not in app.session_state
+    return app
+
+
+def test_discovery_court_prefills_editable_booking_request():
+    app = _discover_and_use_listing("courts", VENUE_ID)
+    field = app.text_area(key="p3_booking_request")
+    assert field.value == f"Find a basketball court in Tucson at {VENUE_ID}"
+    app.radio(key="p3_search_mode").set_value("Live")
+    field.set_value(field.value + f" on {DATE} from 09:00 to 12:00")
+    _button_with_label(app, "Create search plan").click().run()
+    assert not app.exception, app.exception
+    assert app.session_state["scheduling_plan"]["filters"]["venue_id"] == VENUE_ID
+    assert "scheduling_result" not in app.session_state
+    app.button(key="p3_approve_search").click().run()
+    assert not app.exception, app.exception
+    result = app.session_state["scheduling_result"]
+    assert result["execution_mode"] == "live"
+    assert SLOT_ID in {slot["slot_id"] for slot in result["results"]}
+
+
+def test_discovery_event_prefills_booking_request_and_proposal():
+    app = _discover_and_use_listing("events", EVENT_ID)
+    assert app.text_area(key="p3_booking_request").value == (
+        f"Find a basketball court in Tucson at {VENUE_ID} on {DATE} from 09:00 to 12:00"
+    )
+    _button_with_label(app, "Create search plan").click().run()
+    assert not app.exception, app.exception
+    assert "scheduling_result" not in app.session_state
+    app.button(key="p3_approve_search").click().run()
+    assert not app.exception, app.exception
+    assert app.text_input(key="p3_event_id").value == EVENT_ID
+    app.selectbox(key="p3_selected_slot").set_value(SLOT_ID)
+    _button_with_label(app, "Create booking proposal").click().run()
+    assert not app.exception, app.exception
+    booking = app.session_state["booking_result"]
+    assert booking["status"] == "pending_approval"
+    assert booking["proposal"]["event_id"] == EVENT_ID
+    assert booking["proposal"]["slot_id"] == SLOT_ID
+
+    # A different Discovery selection clears the prior proposal and event.
+    app.radio(key="discovery_kind").set_value("courts")
+    app.text_input(key="discovery_query").set_value("Cityline Recreation Hall").run()
+    app.button(key=f"discovery_book_{VENUE_ID}").click().run()
+    assert not app.exception, app.exception
+    assert app.session_state["discovery_booking_event_id"] is None
+    assert "scheduling_plan" not in app.session_state
+    assert "booking_result" not in app.session_state
 
 
 def _approve_in_ui(app):
