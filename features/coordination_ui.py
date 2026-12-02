@@ -151,6 +151,8 @@ def render_coordination(proposal=None, mode=None):
     st.markdown("### Booking proposal")
 
     st.caption("Source: " + source)
+    if mode == "cached" and source == "Chapter 5 Booking Assistant":
+        st.caption("Cached coordination replays decisions for a matching scenario under this booking ID.")
 
     col1, col2, col3 = st.columns(3)
 

@@ -1,0 +1,262 @@
+[
+  {
+    "request": "Find a basketball court in Tucson at VEN-005 on 2026-12-16 from 9am to 12pm.",
+    "filters": {
+      "city": "Tucson",
+      "venue_id": "VEN-005",
+      "date": "2026-12-16",
+      "start_time": "09:00",
+      "end_time": "12:00"
+    },
+    "result": {
+      "status": "completed",
+      "results": [
+        {
+          "slot_id": "SLOT-0021",
+          "venue_id": "VEN-005",
+          "date": "2026-12-16",
+          "start_time": "09:00",
+          "end_time": "12:00",
+          "available": true,
+          "venue_name": "Cityline Recreation Hall",
+          "city": "Tucson",
+          "hourly_rate": 55
+        }
+      ],
+      "timeline": [
+        {
+          "step": 1,
+          "decision": "Find facilities matching the requested location.",
+          "tool": "find_facilities",
+          "arguments": {
+            "city": "Tucson",
+            "venue_id": "VEN-005"
+          },
+          "result": [
+            {
+              "venue_id": "VEN-005",
+              "name": "Cityline Recreation Hall",
+              "city": "Tucson",
+              "state": "AZ",
+              "sport": "Basketball",
+              "indoor": true,
+              "court_count": 1,
+              "hourly_rate": 55,
+              "amenities": [
+                "accessible entrance",
+                "parking",
+                "restrooms",
+                "scoreboard"
+              ],
+              "description": "Indoor hardwood basketball courts in Tucson suited to recreational games and small 3v3 tournaments. Booking requests require facility-manager approval.",
+              "status": "active"
+            }
+          ]
+        },
+        {
+          "step": 2,
+          "decision": "Search availability for the facilities found.",
+          "tool": "check_court_availability",
+          "arguments": {
+            "venue_ids": [
+              "VEN-005"
+            ],
+            "date": "2026-12-16",
+            "start_time": "09:00",
+            "end_time": "12:00"
+          },
+          "result": [
+            {
+              "slot_id": "SLOT-0021",
+              "venue_id": "VEN-005",
+              "date": "2026-12-16",
+              "start_time": "09:00",
+              "end_time": "12:00",
+              "available": true
+            }
+          ]
+        },
+        {
+          "step": 3,
+          "decision": "Combine matching slots with their facility details.",
+          "tool": "format_results",
+          "arguments": {
+            "facilities": [
+              {
+                "venue_id": "VEN-005",
+                "name": "Cityline Recreation Hall",
+                "city": "Tucson",
+                "state": "AZ",
+                "sport": "Basketball",
+                "indoor": true,
+                "court_count": 1,
+                "hourly_rate": 55,
+                "amenities": [
+                  "accessible entrance",
+                  "parking",
+                  "restrooms",
+                  "scoreboard"
+                ],
+                "description": "Indoor hardwood basketball courts in Tucson suited to recreational games and small 3v3 tournaments. Booking requests require facility-manager approval.",
+                "status": "active"
+              }
+            ],
+            "slots": [
+              {
+                "slot_id": "SLOT-0021",
+                "venue_id": "VEN-005",
+                "date": "2026-12-16",
+                "start_time": "09:00",
+                "end_time": "12:00",
+                "available": true
+              }
+            ]
+          },
+          "result": [
+            {
+              "slot_id": "SLOT-0021",
+              "venue_id": "VEN-005",
+              "date": "2026-12-16",
+              "start_time": "09:00",
+              "end_time": "12:00",
+              "available": true,
+              "venue_name": "Cityline Recreation Hall",
+              "city": "Tucson",
+              "hourly_rate": 55
+            }
+          ]
+        }
+      ],
+      "execution_mode": "live",
+      "trace": [
+        "Human approved the search plan.",
+        "Found 1 matching fictional availability slots.",
+        "No booking was created."
+      ]
+    }
+  },
+  {
+    "request": "Find a basketball court in Phoenix at VEN-001 on 2026-12-13 between 9am and 10am.",
+    "filters": {
+      "city": "Phoenix",
+      "venue_id": "VEN-001",
+      "date": "2026-12-13",
+      "start_time": "09:00",
+      "end_time": "10:00"
+    },
+    "result": {
+      "status": "completed",
+      "results": [
+        {
+          "slot_id": "SLOT-0081",
+          "venue_id": "VEN-017",
+          "date": "2026-12-13",
+          "start_time": "09:00",
+          "end_time": "12:00",
+          "available": true,
+          "venue_name": "Red Rock Athletics 2",
+          "city": "Phoenix",
+          "hourly_rate": 55
+        },
+        {
+          "slot_id": "SLOT-0002",
+          "venue_id": "VEN-001",
+          "date": "2026-12-13",
+          "start_time": "10:00",
+          "end_time": "14:00",
+          "available": true,
+          "venue_name": "Desert Hoops Center",
+          "city": "Phoenix",
+          "hourly_rate": 35
+        }
+      ],
+      "timeline": [
+        {
+          "step": 1,
+          "decision": "Find facilities matching the requested location.",
+          "tool": "find_facilities",
+          "arguments": {
+            "city": "Phoenix",
+            "venue_id": "VEN-001"
+          },
+          "result": [
+            {
+              "venue_id": "VEN-001",
+              "name": "Desert Hoops Center",
+              "city": "Phoenix",
+              "state": "AZ",
+              "sport": "Basketball",
+              "indoor": false,
+              "court_count": 1,
+              "hourly_rate": 35,
+              "amenities": [
+                "accessible entrance",
+                "bleachers",
+                "parking",
+                "restrooms",
+                "scoreboard"
+              ],
+              "description": "Outdoor asphalt basketball courts in Phoenix suited to recreational games and small 3v3 tournaments. Booking requests require facility-manager approval.",
+              "status": "active"
+            }
+          ]
+        },
+        {
+          "step": 2,
+          "decision": "Search availability for the facilities found.",
+          "tool": "check_court_availability",
+          "arguments": {
+            "venue_ids": [
+              "VEN-001"
+            ],
+            "date": "2026-12-13",
+            "start_time": "09:00",
+            "end_time": "10:00"
+          },
+          "result": []
+        },
+        {
+          "step": 3,
+          "decision": "No exact match. Look for other courts or times within the approved city and date.",
+          "tool": "find_alternative_slots",
+          "arguments": {
+            "city": "Phoenix",
+            "date": "2026-12-13",
+            "start_time": "09:00",
+            "end_time": "10:00"
+          },
+          "result": [
+            {
+              "slot_id": "SLOT-0081",
+              "venue_id": "VEN-017",
+              "date": "2026-12-13",
+              "start_time": "09:00",
+              "end_time": "12:00",
+              "available": true,
+              "venue_name": "Red Rock Athletics 2",
+              "city": "Phoenix",
+              "hourly_rate": 55
+            },
+            {
+              "slot_id": "SLOT-0002",
+              "venue_id": "VEN-001",
+              "date": "2026-12-13",
+              "start_time": "10:00",
+              "end_time": "14:00",
+              "available": true,
+              "venue_name": "Desert Hoops Center",
+              "city": "Phoenix",
+              "hourly_rate": 35
+            }
+          ]
+        }
+      ],
+      "execution_mode": "live",
+      "trace": [
+        "Human approved the search plan.",
+        "No exact matches. Found 2 alternative fictional slots.",
+        "No booking was created."
+      ]
+    }
+  }
+]

@@ -151,6 +151,12 @@ class TestCoordinationCache(unittest.TestCase):
             )
 
 
+
+    def test_replay_rejects_a_different_slot(self):
+        proposal = {**self.proposal, "booking_id": "BOOK-NEW", "slot_id": "SLOT-0001"}
+        with self.assertRaisesRegex(ValueError, "No recorded demonstration matches"):
+            coordinate_booking_mode(proposal, mode="cached")
+
     def test_06_unresolved_approval_denied(self):
 
         result = self.replay()

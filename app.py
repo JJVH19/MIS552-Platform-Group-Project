@@ -15,11 +15,11 @@ from pathlib import Path
 
 import streamlit as st
 
-from booking_tools import confirm_booking, propose_booking, reject_booking
 from features.coordination_ui import render_coordination
 from features.coordination_validation import validate_booking
 from features.retrieval import documents, search
-from scheduling_agent import create_plan, execute_plan
+from features.scheduling_agent import create_plan, execute_cached_plan, execute_plan
+from tools.booking_tools import confirm_mock_booking, create_booking_proposal, reject_booking
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -121,10 +121,28 @@ def display_event_review(review_case):
 def clear_booking_workflow():
     """Discard old booking steps and any stale coordination approval."""
     for key in (
-        "scheduling_plan", "scheduling_result", "booking_result",
+        "scheduling_plan", "scheduling_mode", "scheduling_result", "booking_result",
         "m4_result", "m4_signature",
     ):
         st.session_state.pop(key, None)
+
+
+def prefill_booking_from_discovery(listing):
+    """Carry a discovered court or event into the editable booking form."""
+    request = f"Find a basketball court in {listing['city']} at {listing['venue_id']}"
+    event_id = listing.get("event_id")
+    if event_id:
+        request += (
+            f" on {listing['date']} from {listing['start_time']} to {listing['end_time']}"
+        )
+
+    # Discovery starts a fresh booking workflow, including a fresh approval.
+    clear_booking_workflow()
+    st.session_state.pop("p3_selected_slot", None)
+    st.session_state.pop("p3_event_id", None)
+    st.session_state["discovery_booking_event_id"] = event_id
+    # The button callback runs before the Booking Assistant widget is rendered.
+    st.session_state["p3_booking_request"] = request
 
 
 def coordination_matches_booking(coordination, proposal):
@@ -136,7 +154,7 @@ def coordination_matches_booking(coordination, proposal):
     if not isinstance(coordination, dict) or not isinstance(proposal, dict):
         return False
     if (
-        coordination.get("execution_mode") != "live"
+        coordination.get("execution_mode") not in {"cached", "live"}
         or coordination.get("status") != "approved"
         or coordination.get("human_approved") is not True
         or coordination.get("booking_executed") is not False
@@ -513,9 +531,7 @@ with tabs[2]:
             for item in results:
                 with st.container(border=True):
                     st.markdown("**" + str(item.get("name", "Unnamed")) + "**")
-                    listing_id = item.get(
-    "event_id" if kind == "events" else "venue_id", ""
-)
+                    listing_id = item.get("event_id" if kind == "events" else "venue_id", "")
                     st.caption(
                         f"ID: {listing_id} | City: {item.get('city', 'Unknown')} "
                         f"| Score: {item.get('score', 'N/A')}"
@@ -538,6 +554,13 @@ with tabs[2]:
                             item.get("why_match", "No explanation available")
                         )
                     )
+                    # Direct Discovery-to-Booking handoff only prefills the form.
+                    st.button(
+                        "Use in Booking Assistant",
+                        key=f"discovery_book_{listing_id}",
+                        on_click=prefill_booking_from_discovery,
+                        args=(item,),
+                    )
         else:
             st.info("Enter a search query to discover listings.")
 
@@ -555,33 +578,44 @@ with tabs[3]:
     st.caption(
         "Find fictional available courts, inspect each tool call, "
         "and create a proposal for multi-agent coordination. "
+        "Requests support a city after 'in', a venue ID, an explicit date, and a time range. "
         "Times are local to Arizona."
     )
 
+    discovery_event_id = st.session_state.get("discovery_booking_event_id")
+    if discovery_event_id:
+        st.caption(f"Event from Discovery: {discovery_event_id}")
+
     with st.form("scheduling_request"):
-        city = st.text_input("City (optional)", key="booking_city")
-        venue_id = st.text_input("Venue ID (optional)", key="booking_venue")
-        requested_date = st.text_input("Date (YYYY-MM-DD, optional)", key="booking_date")
-        start_time = st.text_input("Start time (HH:MM, optional)", key="booking_start")
-        end_time = st.text_input("End time (HH:MM, optional)", key="booking_end")
+        scheduling_mode = st.radio(
+            "Search mode", ["Cached", "Live"], horizontal=True, key="p3_search_mode",
+            help="Live searches the current local data. Cached replays a recorded search with identical filters.",
+        )
+        st.caption(
+            "Cached example: Find a basketball court in Tucson at VEN-005 on "
+            "2026-12-16 from 9am to 12pm."
+        )
+        booking_request = st.text_area(
+            "Booking request",
+            key="p3_booking_request",
+            placeholder="Find a basketball court in Tucson at VEN-005 on 2026-12-16 from 9am to 12pm",
+            help="Use an explicit date (YYYY-MM-DD) and a time range such as 'from 09:00 to 12:00' or 'between 9am and 12pm'.",
+        )
         submitted = st.form_submit_button("Create search plan")
 
     if submitted:
         clear_booking_workflow()
         try:
-            st.session_state["scheduling_plan"] = create_plan({
-                "city": city,
-                "venue_id": venue_id,
-                "date": requested_date,
-                "start_time": start_time,
-                "end_time": end_time,
-            })
+            st.session_state["scheduling_plan"] = create_plan(booking_request)
+            st.session_state["scheduling_mode"] = scheduling_mode
         except ValueError as error:
             st.error(str(error))
 
     if "scheduling_plan" in st.session_state:
         plan = st.session_state["scheduling_plan"]
+        plan_mode = st.session_state.get("scheduling_mode", "Live")
         st.markdown("### Review the search plan")
+        st.caption(f"Search mode for this plan: {plan_mode}")
         for step in plan["steps"]:
             st.write("- " + step)
         st.json(plan["filters"])
@@ -589,9 +623,10 @@ with tabs[3]:
         approve_col, reject_col = st.columns(2)
         if approve_col.button("Approve and search", key="p3_approve_search"):
             try:
-                st.session_state.pop("booking_result", None)
-                st.session_state.pop("m4_result", None)
-                st.session_state["scheduling_result"] = execute_plan(plan, approved=True)
+                for key in ("scheduling_result", "booking_result", "m4_result", "m4_signature"):
+                    st.session_state.pop(key, None)
+                search_runner = execute_cached_plan if plan_mode == "Cached" else execute_plan
+                st.session_state["scheduling_result"] = search_runner(plan, approved=True)
             except (ValueError, OSError, PermissionError) as error:
                 st.error(str(error))
 
@@ -601,10 +636,14 @@ with tabs[3]:
 
     if "scheduling_result" in st.session_state:
         result = st.session_state["scheduling_result"]
-        st.markdown("### Scheduling trace")
+        if result.get("execution_mode") == "cached":
+            st.markdown("### Recorded scheduling trace")
+        else:
+            st.markdown("### Live scheduling trace")
         st.write(" ".join(result.get("trace", [])))
         for entry in result.get("timeline", []):
-            with st.expander(f"Step {entry['step']}: {entry['tool']}"):
+            summary = f"{len(entry['result'])} records returned" if "result" in entry else "Failed"
+            with st.expander(f"{entry['step']}. {entry['tool']} - {summary}"):
                 st.write(entry["decision"])
                 st.write("Arguments")
                 st.json(entry["arguments"])
@@ -635,7 +674,8 @@ with tabs[3]:
                 )
                 event_id = st.text_input(
                     "Existing fictional event ID",
-                    value="EVT-001",
+                    # Keep the Discovery event across reruns until a slot can be selected.
+                    value=discovery_event_id or "EVT-001",
                     key="p3_event_id",
                     help="Chapter 6 validates that this event exists. "
                          "Differences in venue/date/time require human review.",
@@ -645,7 +685,7 @@ with tabs[3]:
             if proposal_submitted:
                 st.session_state.pop("m4_result", None)
                 st.session_state.pop("m4_signature", None)
-                st.session_state["booking_result"] = propose_booking({
+                st.session_state["booking_result"] = create_booking_proposal({
                     **slots[selected_slot_id],
                     "event_id": event_id,
                 })
@@ -700,8 +740,7 @@ with tabs[4]:
         st.success("A Chapter 5 booking proposal is ready for coordination.")
         st.caption(
             "Select 'Chapter 5 Booking Assistant' as the proposal source. "
-            "For a newly created proposal, use Live mode: cached mode "
-            "only supports the previously recorded BOOK-002 example. "
+            "Cached mode works when the proposal matches the recorded scenario. "
             "Live mode requires an OpenAI API key and only calls the model "
             "when you click Run Event Coordination."
         )
@@ -730,8 +769,7 @@ with tabs[4]:
     # agent timeline, deterministic validation, and human approval controls.
     coordination_result = render_coordination(proposal=booking_proposal)
 
-    # A cached replay has a different proposal from Chapter 5 and cannot
-    # authorize it. Require actual Chapter 6 live approval of the exact proposal.
+    # Require Chapter 6 approval of the current proposal in either mode.
     if booking_proposal is not None and coordination_matches_booking(
         coordination_result, booking_proposal
     ):
@@ -743,7 +781,7 @@ with tabs[4]:
         )
         if st.button("Confirm mock booking", key="p3_p4_confirm"):
             try:
-                confirmed = confirm_booking(booking, approved=True)
+                confirmed = confirm_mock_booking(booking, approved=True)
                 st.session_state["booking_result"] = confirmed
                 if confirmed["status"] == "approved":
                     st.success(

@@ -85,6 +85,22 @@ def replay_coordination(proposal):
             "Recorded proposal is inconsistent."
         )
 
+    # The recording predates slot IDs in proposals. Bind a new booking only
+    # when its slot is unambiguous in the recording and every other detail matches.
+    if not isinstance(proposal, dict):
+        raise ValueError("A booking proposal is required.")
+
+    if proposal != recorded_input:
+        recorded_slots = recorded_output["validation"]["matching_slots"]
+        expected = {**recorded_input, "booking_id": proposal.get("booking_id")}
+        if "slot_id" not in recorded_input and len(recorded_slots) == 1:
+            expected["slot_id"] = recorded_slots[0]["slot_id"]
+        if not proposal.get("booking_id") or proposal != expected:
+            raise ValueError(
+                "No recorded demonstration matches this booking proposal. "
+                "Use Live coordination for this proposal."
+            )
+
     # Revalidate using current marketplace data.
 
     state = initialize_shared_state(proposal)
@@ -173,7 +189,7 @@ def replay_coordination(proposal):
 
     result = finalize_coordination(state)
 
-    if result != recorded_output:
+    if {**result, "proposal": recorded_input} != recorded_output:
 
         raise ValueError(
             "Replayed decision differs from "

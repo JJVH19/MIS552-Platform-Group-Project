@@ -5,6 +5,7 @@ NOT a real OpenAI call. All reservations stay in memory.
 """
 from __future__ import annotations
 
+import json
 from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
@@ -12,11 +13,11 @@ from unittest.mock import patch
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from booking_tools import confirm_booking, propose_booking
+from tools.booking_tools import confirm_mock_booking, create_booking_proposal
 from features.coordination_cache import coordinate_booking_mode
 from features.coordination_validation import validate_booking
 from governance.coordination_controls import apply_human_decision
-from scheduling_agent import create_plan, execute_plan
+from features.scheduling_agent import create_plan, execute_plan
 
 ROOT = Path(__file__).resolve().parents[1]
 BOOKINGS_FILE = ROOT / "data" / "bookings.json"
@@ -71,7 +72,7 @@ def make_booking():
     assert result["status"] == "completed"
     slot = next((s for s in result["results"] if s["slot_id"] == SLOT_ID), None)
     assert slot is not None, "Synthetic SLOT-0021 fixture changed; inspect availability.json."
-    booking = propose_booking({**slot, "event_id": EVENT_ID})
+    booking = create_booking_proposal({**slot, "event_id": EVENT_ID})
     assert booking["status"] == "pending_approval", booking.get("error")
     assert booking["proposal"]["status"] == "pending_approval"
     return booking
@@ -97,24 +98,29 @@ def _has_button(app, key):
     return any(button.key == key for button in app.button)
 
 
-def _start_app_and_propose_booking():
+def _start_app_and_propose_booking(search_mode="Live"):
     app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=90)
     app.run()
     assert not app.exception, app.exception
 
     # Submit a real Streamlit form to invoke Person 3's search plan and tools.
-    for key, value in {
-        "booking_city": "Tucson", "booking_venue": VENUE_ID,
-        "booking_date": DATE, "booking_start": "09:00",
-        "booking_end": "12:00",
-    }.items():
-        app.text_input(key=key).set_value(value)
+    search_mode_radio = app.radio(key="p3_search_mode")
+    assert search_mode_radio.options == ["Cached", "Live"]
+    assert search_mode_radio.value == "Cached"
+    search_mode_radio.set_value(search_mode)
+    app.text_area(key="p3_booking_request").set_value(
+        f"Find a basketball court in Tucson at {VENUE_ID} on {DATE} from 9am to 12pm"
+    )
     _button_with_label(app, "Create search plan").click().run()
     assert not app.exception, app.exception
+
+    assert app.session_state["scheduling_plan"]["status"] == "pending_approval"
+    assert "scheduling_result" not in app.session_state
 
     app.button(key="p3_approve_search").click().run()
     assert not app.exception, app.exception
     assert app.session_state["scheduling_result"]["status"] == "completed"
+    assert app.session_state["scheduling_result"]["execution_mode"] == search_mode.lower()
 
     app.selectbox(key="p3_selected_slot").set_value(SLOT_ID)
     app.text_input(key="p3_event_id").set_value(EVENT_ID)
@@ -129,6 +135,72 @@ def _start_app_and_propose_booking():
     app.selectbox(key="m4_source").set_value("Chapter 5 Booking Assistant").run()
     assert not app.exception, app.exception
     return app
+
+
+def _discover_and_use_listing(kind, listing_id):
+    filename, id_key = ("events.json", "event_id") if kind == "events" else ("facilities.json", "venue_id")
+    listings = json.loads((ROOT / "data" / filename).read_text(encoding="utf-8"))
+    listing = next(item for item in listings if item[id_key] == listing_id)
+
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=90)
+    app.session_state["discovery_method"] = "keyword"
+    app.run()
+    app.radio(key="discovery_kind").set_value(kind)
+    app.text_input(key="discovery_query").set_value(listing["name"])
+    app.run()
+    assert not app.exception, app.exception
+    app.button(key=f"discovery_book_{listing_id}").click().run()
+    assert not app.exception, app.exception
+    assert "scheduling_plan" not in app.session_state
+    assert "scheduling_result" not in app.session_state
+    assert "booking_result" not in app.session_state
+    return app
+
+
+def test_discovery_court_prefills_editable_booking_request():
+    app = _discover_and_use_listing("courts", VENUE_ID)
+    field = app.text_area(key="p3_booking_request")
+    assert field.value == f"Find a basketball court in Tucson at {VENUE_ID}"
+    app.radio(key="p3_search_mode").set_value("Live")
+    field.set_value(field.value + f" on {DATE} from 09:00 to 12:00")
+    _button_with_label(app, "Create search plan").click().run()
+    assert not app.exception, app.exception
+    assert app.session_state["scheduling_plan"]["filters"]["venue_id"] == VENUE_ID
+    assert "scheduling_result" not in app.session_state
+    app.button(key="p3_approve_search").click().run()
+    assert not app.exception, app.exception
+    result = app.session_state["scheduling_result"]
+    assert result["execution_mode"] == "live"
+    assert SLOT_ID in {slot["slot_id"] for slot in result["results"]}
+
+
+def test_discovery_event_prefills_booking_request_and_proposal():
+    app = _discover_and_use_listing("events", EVENT_ID)
+    assert app.text_area(key="p3_booking_request").value == (
+        f"Find a basketball court in Tucson at {VENUE_ID} on {DATE} from 09:00 to 12:00"
+    )
+    _button_with_label(app, "Create search plan").click().run()
+    assert not app.exception, app.exception
+    assert "scheduling_result" not in app.session_state
+    app.button(key="p3_approve_search").click().run()
+    assert not app.exception, app.exception
+    assert app.text_input(key="p3_event_id").value == EVENT_ID
+    app.selectbox(key="p3_selected_slot").set_value(SLOT_ID)
+    _button_with_label(app, "Create booking proposal").click().run()
+    assert not app.exception, app.exception
+    booking = app.session_state["booking_result"]
+    assert booking["status"] == "pending_approval"
+    assert booking["proposal"]["event_id"] == EVENT_ID
+    assert booking["proposal"]["slot_id"] == SLOT_ID
+
+    # A different Discovery selection clears the prior proposal and event.
+    app.radio(key="discovery_kind").set_value("courts")
+    app.text_input(key="discovery_query").set_value("Cityline Recreation Hall").run()
+    app.button(key=f"discovery_book_{VENUE_ID}").click().run()
+    assert not app.exception, app.exception
+    assert app.session_state["discovery_booking_event_id"] is None
+    assert "scheduling_plan" not in app.session_state
+    assert "booking_result" not in app.session_state
 
 
 def _approve_in_ui(app):
@@ -157,7 +229,7 @@ def test_component_flow_requires_human_review_and_keeps_data_unchanged(no_live_a
     assert validate_booking(proposal)["valid"]
 
     with pytest.raises(PermissionError):
-        confirm_booking(booking)
+        confirm_mock_booking(booking)
 
     result = coordinate_booking_mode(proposal, mode="live")
     assert len(result["messages"]) == 4
@@ -174,22 +246,27 @@ def test_component_flow_requires_human_review_and_keeps_data_unchanged(no_live_a
     assert approved["proposal"]["booking_id"] == proposal["booking_id"]
     assert approved["booking_executed"] is False
 
-    confirmed = confirm_booking(booking, approved=True)
+    confirmed = confirm_mock_booking(booking, approved=True)
     assert confirmed["status"] == "approved"
     assert booking["status"] == "pending_approval"
     assert BOOKINGS_FILE.read_bytes() == before
     assert no_live_api[0].call_count == 4
 
 
-def test_streamlit_live_handoff_requires_approval_then_confirms_in_memory(no_live_api):
+@pytest.mark.parametrize(("search_mode", "coordination_mode"), [
+    ("Live", "live"), ("Cached", "live"), ("Cached", "cached"),
+])
+def test_streamlit_handoff_requires_approval_then_confirms_in_memory(no_live_api, search_mode, coordination_mode):
     before = BOOKINGS_FILE.read_bytes()
-    app = _start_app_and_propose_booking()
+    app = _start_app_and_propose_booking(search_mode)
+    booking_id = app.session_state["booking_result"]["proposal"]["booking_id"]
     assert not _has_button(app, "p3_p4_confirm")
 
-    app.radio(key="m4_mode").set_value("live").run()
+    app.radio(key="m4_mode").set_value(coordination_mode).run()
     app.button(key="m4_run").click().run()
     assert not app.exception, app.exception
-    assert app.session_state["m4_result"]["execution_mode"] == "live"
+    assert app.session_state["m4_result"]["execution_mode"] == coordination_mode
+    assert app.session_state["m4_result"]["proposal"]["booking_id"] == booking_id
     assert not _has_button(app, "p3_p4_confirm")
 
     _approve_in_ui(app)
@@ -198,7 +275,8 @@ def test_streamlit_live_handoff_requires_approval_then_confirms_in_memory(no_liv
     assert not app.exception, app.exception
     assert app.session_state["booking_result"]["status"] == "approved"
     assert BOOKINGS_FILE.read_bytes() == before
-    assert no_live_api[0].call_count == 4
+    assert app.session_state["booking_result"]["proposal"]["booking_id"] == booking_id
+    assert no_live_api[0].call_count == (4 if coordination_mode == "live" else 0)
 
 
 def test_approval_for_different_booking_cannot_be_reused(no_live_api):
